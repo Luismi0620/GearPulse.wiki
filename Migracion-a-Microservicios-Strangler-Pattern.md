@@ -24,11 +24,11 @@ flowchart LR
     C[Cliente] --> N[Nginx :8080]
     N -->|/api/v1/* y rutas actuales| D[Django monolito :8000]
     N -->|/api/v2/health-metrics/*| F[Flask métricas :5000]
-    D --> DB[(SQLite / futura BD transaccional)]
+    D --> DB[(PostgreSQL transaccional)]
     F --> W[Proveedor de wearables - futura integración]
 ```
 
-Nginx bifurca el tráfico por URL. Las rutas bajo `/api/v1/` se reenvían a Django eliminando el prefijo para mantener las rutas actuales; la ruta `/api/v2/health-metrics/` conserva el URI completo y se reenvía a Flask.
+Nginx bifurca el tráfico por URL. Las rutas bajo `/api/v1/` se reenvían a Django eliminando el prefijo para mantener las rutas actuales; la ruta `/api/v2/health-metrics/` conserva el URI completo y se reenvía a Flask. Compose incorpora PostgreSQL como servicio `db`; Django espera su health check antes de ejecutar migraciones. SQLite queda como configuración predeterminada únicamente para las pruebas locales sin Docker.
 
 ## Contratos
 
@@ -36,6 +36,7 @@ Nginx bifurca el tráfico por URL. Las rutas bajo `/api/v1/` se reenvían a Djan
 | --- | --- | --- |
 | `GET /api/v1/subscription/<user_id>/metrics/` | Django | Ruta legacy conservada durante la migración. |
 | `GET /api/v2/health-metrics/<user_id>/` | Flask | Ruta estrangulada. Responde `user_id`, métricas, fecha ISO 8601 y origen. |
+| `POST /api/v2/health-metrics/` | Flask | Recibe JSON `{"user_id": "..."}` y devuelve las métricas; datos inválidos responden `400` JSON. |
 | `GET /health` (red interna) | Flask | Health check del microservicio. |
 
 El servicio Flask devuelve errores en JSON: las rutas inexistentes responden `404` con estructura `error` y `status`, y errores no controlados responden `500` sin revelar detalles internos.
@@ -50,6 +51,11 @@ curl http://localhost:8080/api/v1/plans/
 
 # Nueva ruta Flask
 curl http://localhost:8080/api/v2/health-metrics/user-123/
+
+# Contrato JSON del microservicio
+curl -X POST http://localhost:8080/api/v2/health-metrics/ \
+  -H "Content-Type: application/json" \
+  -d '{"user_id":"user-123"}'
 ```
 
 Las pruebas automatizadas cubren el contrato JSON de Flask y los flujos existentes de Django.
